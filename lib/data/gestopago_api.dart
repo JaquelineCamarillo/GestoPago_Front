@@ -53,6 +53,27 @@ class GestoPagoApi {
         'monto': double.parse(monto.toStringAsFixed(2)),
       });
 
+  // ---- verificación preventiva de duplicados
+  Future<bool> existeCliente({String? correo, String? curp, String? rfc}) async {
+    try {
+      final body = <String, dynamic>{
+        if (correo != null && correo.trim().isNotEmpty) 'correoElectronico': correo.trim(),
+        if (curp != null && curp.trim().isNotEmpty) 'curp': curp.trim().toUpperCase(),
+        if (rfc != null && rfc.trim().isNotEmpty) 'rfc': rfc.trim().toUpperCase(),
+      };
+      if (body.isEmpty) return false;
+      final resp = await _cliente.post('/clientes/buscar', body);
+      if (resp is List && resp.isNotEmpty) return true;
+      if (resp is Map && resp.isNotEmpty) {
+        if (resp['datos'] is List && (resp['datos'] as List).isNotEmpty) return true;
+        if (resp['id'] != null) return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // ---- catálogo
   Future<List<Producto>> productos() async {
     final datos = await _cliente.get('/gestopago/productos');

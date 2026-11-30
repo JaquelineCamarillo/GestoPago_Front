@@ -75,6 +75,9 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  Future<bool> verificarDuplicado({String? correo, String? curp, String? rfc}) =>
+      _api.existeCliente(correo: correo, curp: curp, rfc: rfc);
+
   Future<void> cerrarSesion() async {
     final sesion = _sesion;
     _limpiarLocal();

@@ -95,11 +95,82 @@ class _RegistroPageState extends State<RegistroPage> {
   bool _intentoPaso2 = false;
   bool _intentoPaso3 = false;
 
+  final _correoFocus = FocusNode();
+  final _rfcFocus = FocusNode();
+  final _curpFocus = FocusNode();
+
+  String? _correoYaRegistrado;
+  String? _rfcYaRegistrado;
+  String? _curpYaRegistrado;
+  bool _validandoPaso = false;
+
   bool _enviando = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _correoFocus.addListener(() {
+      if (!_correoFocus.hasFocus) {
+        _verificarCorreoDuplicado();
+      }
+    });
+    _rfcFocus.addListener(() {
+      if (!_rfcFocus.hasFocus) {
+        _verificarRfcDuplicado();
+      }
+    });
+    _curpFocus.addListener(() {
+      if (!_curpFocus.hasFocus) {
+        _verificarCurpDuplicado();
+      }
+    });
+  }
+
+  Future<void> _verificarCorreoDuplicado() async {
+    final t = _correo.text.trim();
+    if (!RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$').hasMatch(t)) return;
+    final existe = await context.read<AuthController>().verificarDuplicado(correo: t);
+    if (existe && mounted) {
+      setState(() {
+        _correoYaRegistrado = t;
+        _error = 'Ya existe un cliente registrado con el correo: $t';
+      });
+      _formKeyPaso1.currentState?.validate();
+    }
+  }
+
+  Future<void> _verificarRfcDuplicado() async {
+    final t = _rfc.text.trim().toUpperCase();
+    if (t.length != 13) return;
+    final existe = await context.read<AuthController>().verificarDuplicado(rfc: t);
+    if (existe && mounted) {
+      setState(() {
+        _rfcYaRegistrado = t;
+        _error = 'Ya existe un cliente registrado con el RFC: $t';
+      });
+      _formKeyPaso0.currentState?.validate();
+    }
+  }
+
+  Future<void> _verificarCurpDuplicado() async {
+    final t = _curp.text.trim().toUpperCase();
+    if (t.length != 18) return;
+    final existe = await context.read<AuthController>().verificarDuplicado(curp: t);
+    if (existe && mounted) {
+      setState(() {
+        _curpYaRegistrado = t;
+        _error = 'Ya existe un cliente registrado con la CURP: $t';
+      });
+      _formKeyPaso0.currentState?.validate();
+    }
+  }
+
+  @override
   void dispose() {
+    _correoFocus.dispose();
+    _rfcFocus.dispose();
+    _curpFocus.dispose();
     _nombre.dispose();
     _segundoNombre.dispose();
     _apellidoPaterno.dispose();
@@ -233,6 +304,10 @@ class _RegistroPageState extends State<RegistroPage> {
     final t = v?.trim().toUpperCase() ?? '';
     if (t.isEmpty) return _intentoPaso0 ? 'El RFC es obligatorio' : null;
 
+    if (_rfcYaRegistrado != null && t == _rfcYaRegistrado) {
+      return 'Ya existe un cliente registrado con este RFC';
+    }
+
     // RFC genéricos del SAT permitidos
     if (t == 'XAXX010101000' || t == 'XEXX010101000') return null;
 
@@ -282,6 +357,10 @@ class _RegistroPageState extends State<RegistroPage> {
   String? _validarCurp(String? v) {
     final t = v?.trim().toUpperCase() ?? '';
     if (t.isEmpty) return _intentoPaso0 ? 'La CURP es obligatoria' : null;
+
+    if (_curpYaRegistrado != null && t == _curpYaRegistrado) {
+      return 'Ya existe un cliente registrado con esta CURP';
+    }
 
     if (t.length != 18) {
       return 'La CURP debe tener exactamente 18 caracteres (tienes ${t.length})';
@@ -335,7 +414,7 @@ class _RegistroPageState extends State<RegistroPage> {
     return null;
   }
 
-  void _avanzarPaso() {
+  Future<void> _avanzarPaso() async {
     setState(() => _error = null);
 
     if (_pasoActual == 0) {
@@ -355,6 +434,32 @@ class _RegistroPageState extends State<RegistroPage> {
         setState(() => _error = errCurp);
         return;
       }
+
+      setState(() => _validandoPaso = true);
+      final auth = context.read<AuthController>();
+      final existeRfc = await auth.verificarDuplicado(rfc: _rfc.text.trim());
+      if (existeRfc && mounted) {
+        setState(() {
+          _validandoPaso = false;
+          _rfcYaRegistrado = _rfc.text.trim().toUpperCase();
+          _error = 'Ya existe un cliente registrado con el RFC: ${_rfc.text.trim().toUpperCase()}';
+        });
+        _formKeyPaso0.currentState?.validate();
+        return;
+      }
+
+      final existeCurp = await auth.verificarDuplicado(curp: _curp.text.trim());
+      if (existeCurp && mounted) {
+        setState(() {
+          _validandoPaso = false;
+          _curpYaRegistrado = _curp.text.trim().toUpperCase();
+          _error = 'Ya existe un cliente registrado con la CURP: ${_curp.text.trim().toUpperCase()}';
+        });
+        _formKeyPaso0.currentState?.validate();
+        return;
+      }
+      if (mounted) setState(() => _validandoPaso = false);
+
     } else if (_pasoActual == 1) {
       setState(() => _intentoPaso1 = true);
       if (!_formKeyPaso1.currentState!.validate()) return;
@@ -366,12 +471,27 @@ class _RegistroPageState extends State<RegistroPage> {
         setState(() => _error = 'Debes verificar tu código de 6 dígitos de Google Authenticator antes de continuar.');
         return;
       }
+
+      setState(() => _validandoPaso = true);
+      final auth = context.read<AuthController>();
+      final existeCorreo = await auth.verificarDuplicado(correo: _correo.text.trim());
+      if (existeCorreo && mounted) {
+        setState(() {
+          _validandoPaso = false;
+          _correoYaRegistrado = _correo.text.trim();
+          _error = 'Ya existe un cliente registrado con el correo: ${_correo.text.trim()}';
+        });
+        _formKeyPaso1.currentState?.validate();
+        return;
+      }
+      if (mounted) setState(() => _validandoPaso = false);
+
     } else if (_pasoActual == 2) {
       setState(() => _intentoPaso2 = true);
       if (!_formKeyPaso2.currentState!.validate()) return;
     }
 
-    if (_pasoActual < _totalPasos - 1) {
+    if (_pasoActual < _totalPasos - 1 && mounted) {
       setState(() => _pasoActual++);
     }
   }
@@ -446,7 +566,25 @@ class _RegistroPageState extends State<RegistroPage> {
         ),
       );
     } else {
-      setState(() => _error = auth.error ?? 'No se pudo completar el registro.');
+      final msg = auth.error ?? 'No se pudo completar el registro.';
+      final msgLower = msg.toLowerCase();
+      int pasoDestino = _pasoActual;
+      if (msgLower.contains('correo')) {
+        pasoDestino = 1;
+        _correoYaRegistrado = _correo.text.trim();
+        _formKeyPaso1.currentState?.validate();
+      } else if (msgLower.contains('rfc') || msgLower.contains('curp')) {
+        pasoDestino = 0;
+        if (msgLower.contains('rfc')) _rfcYaRegistrado = _rfc.text.trim().toUpperCase();
+        if (msgLower.contains('curp')) _curpYaRegistrado = _curp.text.trim().toUpperCase();
+        _formKeyPaso0.currentState?.validate();
+      } else if (msgLower.contains('teléfono') || msgLower.contains('telefono')) {
+        pasoDestino = 1;
+      }
+      setState(() {
+        _pasoActual = pasoDestino;
+        _error = msg;
+      });
     }
   }
 
@@ -577,10 +715,10 @@ class _RegistroPageState extends State<RegistroPage> {
                             Expanded(
                               flex: 2,
                               child: FilledButton.icon(
-                                onPressed: _enviando
+                                onPressed: (_enviando || _validandoPaso)
                                     ? null
                                     : (_pasoActual == _totalPasos - 1 ? _registrar : _avanzarPaso),
-                                icon: _enviando
+                                icon: (_enviando || _validandoPaso)
                                     ? const SizedBox(
                                         width: 18,
                                         height: 18,
@@ -592,9 +730,11 @@ class _RegistroPageState extends State<RegistroPage> {
                                 label: Text(
                                   _enviando
                                       ? 'Creando cuenta…'
-                                      : (_pasoActual == _totalPasos - 1
-                                          ? 'Crear mi cuenta'
-                                          : 'Siguiente'),
+                                      : (_validandoPaso
+                                          ? 'Verificando datos…'
+                                          : (_pasoActual == _totalPasos - 1
+                                              ? 'Crear mi cuenta'
+                                              : 'Siguiente')),
                                 ),
                               ),
                             ),
@@ -789,8 +929,14 @@ class _RegistroPageState extends State<RegistroPage> {
               Expanded(
                 child: TextFormField(
                   controller: _curp,
+                  focusNode: _curpFocus,
                   autovalidateMode: AutovalidateMode.onUserInteraction,
                   textCapitalization: TextCapitalization.characters,
+                  onChanged: (val) {
+                    if (_curpYaRegistrado != null && val.trim().toUpperCase() != _curpYaRegistrado) {
+                      setState(() => _curpYaRegistrado = null);
+                    }
+                  },
                   inputFormatters: [
                     LengthLimitingTextInputFormatter(18),
                     FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9]')),
@@ -807,8 +953,14 @@ class _RegistroPageState extends State<RegistroPage> {
               Expanded(
                 child: TextFormField(
                   controller: _rfc,
+                  focusNode: _rfcFocus,
                   autovalidateMode: AutovalidateMode.onUserInteraction,
                   textCapitalization: TextCapitalization.characters,
+                  onChanged: (val) {
+                    if (_rfcYaRegistrado != null && val.trim().toUpperCase() != _rfcYaRegistrado) {
+                      setState(() => _rfcYaRegistrado = null);
+                    }
+                  },
                   inputFormatters: [
                     LengthLimitingTextInputFormatter(13),
                     FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9]')),
@@ -849,8 +1001,14 @@ class _RegistroPageState extends State<RegistroPage> {
           // Correo Electrónico
           TextFormField(
             controller: _correo,
+            focusNode: _correoFocus,
             autovalidateMode: AutovalidateMode.onUserInteraction,
             keyboardType: TextInputType.emailAddress,
+            onChanged: (val) {
+              if (_correoYaRegistrado != null && val.trim().toLowerCase() != _correoYaRegistrado!.toLowerCase()) {
+                setState(() => _correoYaRegistrado = null);
+              }
+            },
             decoration: const InputDecoration(
               labelText: 'Correo electrónico *',
               prefixIcon: Icon(Icons.email_outlined),
@@ -862,6 +1020,9 @@ class _RegistroPageState extends State<RegistroPage> {
               if (t.isEmpty) return _intentoPaso1 ? 'El correo electrónico es obligatorio' : null;
               if (!RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$').hasMatch(t)) {
                 return 'Ingresa un correo válido con dominio completo (ej. usuario@gmail.com)';
+              }
+              if (_correoYaRegistrado != null && t.toLowerCase() == _correoYaRegistrado!.toLowerCase()) {
+                return 'Ya existe un cliente registrado con este correo';
               }
               return null;
             },
