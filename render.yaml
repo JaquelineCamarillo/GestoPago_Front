@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: gestopago-front
+    env: docker
+    dockerfilePath: Dockerfile
+    plan: free
+    region: oregon
+    envVars:
+      - key: API_BASE_URL
+        sync: false
