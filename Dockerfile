@@ -7,7 +7,7 @@ RUN flutter pub get
 
 COPY . .
 # Se puede pasar la URL del backend de Render como argumento de construcción
-ARG API_BASE_URL=https://gestopago.onrender.com
+ARG API_BASE_URL=https://gestopago-t4x1.onrender.com
 RUN flutter build web --release --dart-define=API_BASE_URL=$API_BASE_URL
 
 # Etapa 2: Servidor Web Nginx ligero

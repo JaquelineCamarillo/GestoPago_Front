@@ -7,4 +7,4 @@ services:
     region: oregon
     envVars:
       - key: API_BASE_URL
-        sync: false
+        value: https://gestopago-t4x1.onrender.com
