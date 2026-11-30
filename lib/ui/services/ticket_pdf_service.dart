@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show BuildContext;
+import 'package:flutter/material.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -7,8 +7,340 @@ import '../../core/formato.dart';
 import '../../data/modelos.dart';
 
 /// Servicio para generar e imprimir el comprobante oficial (Ticket) en PDF
-/// con diseño bancario premium para operaciones Exitosas, en Revisión y Rechazadas.
+/// y mostrar el modal interactivo con diseño bancario premium.
 class TicketPdfService {
+  /// Abre un modal emergente interactivo que muestra el Ticket Digital de la compra
+  /// y permite imprimirlo o descargarlo en PDF.
+  static void mostrarDialogoTicket(
+    BuildContext context,
+    Pago pago, {
+    String? leyendaAlternativa,
+  }) {
+    final leyenda = (pago.leyendaProveedor != null && pago.leyendaProveedor!.isNotEmpty)
+        ? pago.leyendaProveedor!
+        : (leyendaAlternativa ?? 'Conserva tu comprobante para cualquier duda o aclaración.');
+
+    final numAut = (pago.numAutorizacion != null && pago.numAutorizacion!.isNotEmpty)
+        ? pago.numAutorizacion!
+        : '-1';
+
+    final upc = pago.trace ?? pago.folio;
+    final esExitosa = pago.estado == EstadoPago.completado;
+    final esPendiente = pago.estado == EstadoPago.enRevision ||
+        pago.estado == EstadoPago.pendienteConfirmacion;
+    final esRechazada = !esExitosa && !esPendiente;
+
+    final String textoEstado = esExitosa
+        ? 'OPERACIÓN EXITOSA'
+        : (esPendiente ? 'PENDIENTE DE CONFIRMAR' : 'OPERACIÓN RECHAZADA');
+
+    final Color colorEstado = esExitosa
+        ? const Color(0xFF10B981)
+        : (esPendiente ? const Color(0xFFF59E0B) : const Color(0xFFEF4444));
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E293B),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.receipt_long_rounded, color: Color(0xFF38BDF8), size: 24),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Comprobante Oficial de Pago',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SingleChildScrollView(
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0B132B),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: colorEstado.withValues(alpha: 0.4), width: 1.5),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.4),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Encabezado
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'GESTOPAGO DIGITAL',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFF38BDF8),
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                          Text(
+                            'Comprobante de Operación',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFF334155)),
+                        ),
+                        child: Text(
+                          'FOLIO: $upc',
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF38BDF8),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Badge de Estado
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: colorEstado.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: colorEstado, width: 1.2),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          textoEstado,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: colorEstado,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        if (esRechazada) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            pago.mensajeProveedor ??
+                                'Transacción no autorizada por el proveedor. Saldo reintegrado.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 11, color: Color(0xFFFCA5A5)),
+                          ),
+                        ] else if (esPendiente) ...[
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Validación en curso por el proveedor. Tu saldo permanece protegido.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 11, color: Color(0xFFFDE68A)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Monto Total
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      children: [
+                        const Text(
+                          'MONTO OPERADO',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF94A3B8),
+                            letterSpacing: 1,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          formatearMonto(pago.monto),
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Filas de detalle
+                  _filaDetalleTicket('Fecha y Hora:', formatearFecha(pago.fechaConfirmacion ?? pago.fechaCreacion)),
+                  _filaDetalleTicket('Servicio:', pago.nombreServicio),
+                  if (pago.nombreProducto.isNotEmpty)
+                    _filaDetalleTicket('Producto:', pago.nombreProducto),
+                  _filaDetalleTicket('ID Servicio / Prod:', '${pago.idServicio} / ${pago.idProd}'),
+                  _filaDetalleTicket('Destino / Ref:', pago.destino),
+                  _filaDetalleTicket('Cuenta Débito:', enmascarar(pago.numeroCuenta)),
+                  _filaDetalleTicket('No. Autorización:', numAut),
+                  _filaDetalleTicket('Código Único (UPC):', upc),
+
+                  if (leyenda.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B).withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFF334155)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Condiciones del Servicio:',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF94A3B8),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            leyenda,
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              color: Color(0xFFCBD5E1),
+                              height: 1.25,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+
+                  // Simulación Código de barras
+                  Center(
+                    child: Column(
+                      children: [
+                        Container(
+                          height: 30,
+                          width: 220,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.95),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '||||| |||| ||||| || ||||| ||| |||| $upc',
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black,
+                              letterSpacing: 1.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'CONSERVE ESTE TICKET COMO PRUEBA DE TRANSACCIÓN',
+                          style: TextStyle(
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cerrar'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              imprimirComprobante(context, pago, leyendaAlternativa: leyenda);
+            },
+            icon: const Icon(Icons.picture_as_pdf_rounded),
+            label: const Text('Descargar / Imprimir PDF'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _filaDetalleTicket(String etiqueta, String valor) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2.5),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            etiqueta,
+            style: const TextStyle(
+              fontSize: 11,
+              color: Color(0xFF94A3B8),
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              valor,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontSize: 11,
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
   static Future<void> imprimirComprobante(
     BuildContext context,
     Pago pago, {

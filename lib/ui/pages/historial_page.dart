@@ -7,6 +7,7 @@ import '../../core/tema.dart';
 import '../../data/modelos.dart';
 import '../../state/catalogo_controller.dart' show EstadoCarga;
 import '../../state/historial_controller.dart';
+import '../services/ticket_pdf_service.dart';
 import '../widgets/comunes.dart';
 
 class HistorialPage extends StatelessWidget {
@@ -326,13 +327,33 @@ class _DetallePagoState extends State<_DetallePago> {
                 ),
               ),
           ],
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => TicketPdfService.mostrarDialogoTicket(context, pago),
+                  icon: const Icon(Icons.receipt_long_rounded),
+                  label: const Text('Ver Ticket'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => TicketPdfService.imprimirComprobante(context, pago),
+                  icon: const Icon(Icons.picture_as_pdf_rounded),
+                  label: const Text('Descargar PDF'),
+                ),
+              ),
+            ],
+          ),
           if (_error != null) ...[
             const SizedBox(height: 12),
             BannerMensaje(texto: _error!),
           ],
           if (resultado == ResultadoVisual.pendiente &&
               pago.estado != EstadoPago.pendienteConfirmacion) ...[
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _verificando ? null : _verificar,
               icon: _verificando
