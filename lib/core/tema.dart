@@ -67,6 +67,8 @@ ThemeData construirTema(Brightness brillo) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: esOscuro ? const Color(0xFF0B111E) : Colors.white,
+      errorMaxLines: 4,
+      helperMaxLines: 3,
       border: borde,
       enabledBorder: borde,
       focusedBorder: OutlineInputBorder(
