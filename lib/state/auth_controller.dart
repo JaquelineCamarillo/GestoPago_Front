@@ -78,6 +78,41 @@ class AuthController extends ChangeNotifier {
   Future<bool> verificarDuplicado({String? correo, String? curp, String? rfc}) =>
       _api.existeCliente(correo: correo, curp: curp, rfc: rfc);
 
+  Future<void> enviarCodigoVerificacionCorreo(String correo) =>
+      _api.enviarCodigoVerificacionCorreo(correo);
+
+  Future<void> confirmarCodigoVerificacionCorreo(String correo, String codigo) =>
+      _api.confirmarCodigoVerificacionCorreo(correo, codigo);
+
+  Future<void> enviarCodigoLogin2FA(String correo) =>
+      _api.enviarCodigoLogin2FA(correo);
+
+  Future<bool> iniciarSesion2FA(String correo, String codigo) async {
+    _ocupado = true;
+    _error = null;
+    _sesionExpirada = false;
+    notifyListeners();
+    try {
+      final sesion = await _api.iniciarSesionConCodigo2FA(correo, codigo);
+      try {
+        _perfil = await _api.perfil(sesion);
+      } on ApiException {
+        await _cerrarEnServidor(sesion);
+        rethrow;
+      }
+      _sesion = sesion;
+      _ultimaInteraccion = DateTime.now();
+      _arrancarVigilante();
+      return true;
+    } on ApiException catch (e) {
+      _error = e.mensaje;
+      return false;
+    } finally {
+      _ocupado = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> cerrarSesion() async {
     final sesion = _sesion;
     _limpiarLocal();

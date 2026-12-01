@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
+import '../../core/api_client.dart';
 import '../../state/auth_controller.dart';
 import '../widgets/comunes.dart';
 
@@ -36,15 +37,19 @@ class _RegistroPageState extends State<RegistroPage> {
   final _curp = TextEditingController();
   final _rfc = TextEditingController();
 
-  // Paso 1: Contacto y Seguridad (Google Authenticator)
+  // Paso 1: Contacto y Seguridad (Verificación real por correo electrónico)
   final _correo = TextEditingController();
   final _telefono = TextEditingController();
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
   bool _verPassword = false;
-  final String _totpSecret = 'JBSWY3DPEHPK3PXP'; // Base32 Google Authenticator demo key
-  final _codigoTotp = TextEditingController();
-  bool _totpVerificado = false;
+  final _codigoCorreo = TextEditingController();
+  bool _correoVerificado = false;
+  String? _correoVerificadoValor;
+  bool _codigoEnviado = false;
+  bool _enviandoCodigoCorreo = false;
+  bool _verificandoCodigoCorreo = false;
+  String? _errorCodigoCorreo;
 
   // Paso 2: Perfil Laboral y Socioeconómico
   static const List<String> _profesiones = [
@@ -181,7 +186,7 @@ class _RegistroPageState extends State<RegistroPage> {
     _telefono.dispose();
     _password.dispose();
     _confirmPassword.dispose();
-    _codigoTotp.dispose();
+    _codigoCorreo.dispose();
     _empresa.dispose();
     _cp.dispose();
     _estado.dispose();
@@ -467,8 +472,12 @@ class _RegistroPageState extends State<RegistroPage> {
         setState(() => _error = 'Las contraseñas no coinciden');
         return;
       }
-      if (!_totpVerificado) {
-        setState(() => _error = 'Debes verificar tu código de 6 dígitos de Google Authenticator antes de continuar.');
+      final correoActual = _correo.text.trim().toLowerCase();
+      final verificadoParaEsteCorreo = _correoVerificado &&
+          _correoVerificadoValor != null &&
+          _correoVerificadoValor!.toLowerCase() == correoActual;
+      if (!verificadoParaEsteCorreo) {
+        setState(() => _error = 'Debes verificar tu correo electrónico con el código de 6 dígitos enviado a tu bandeja antes de continuar.');
         return;
       }
 
@@ -493,6 +502,103 @@ class _RegistroPageState extends State<RegistroPage> {
 
     if (_pasoActual < _totalPasos - 1 && mounted) {
       setState(() => _pasoActual++);
+    }
+  }
+
+  Future<void> _enviarCodigoVerificacionCorreo() async {
+    final correo = _correo.text.trim();
+    if (!RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$').hasMatch(correo)) {
+      setState(() {
+        _intentoPaso1 = true;
+        _error = 'Escribe un correo electrónico válido antes de solicitar el código.';
+      });
+      _formKeyPaso1.currentState?.validate();
+      return;
+    }
+
+    setState(() {
+      _enviandoCodigoCorreo = true;
+      _error = null;
+      _errorCodigoCorreo = null;
+    });
+
+    try {
+      final auth = context.read<AuthController>();
+      await auth.enviarCodigoVerificacionCorreo(correo);
+      if (!mounted) return;
+      setState(() {
+        _enviandoCodigoCorreo = false;
+        _codigoEnviado = true;
+        _correoVerificado = false;
+        _correoVerificadoValor = correo;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✓ Enviamos un código de 6 dígitos a $correo. Revisa tu bandeja o spam.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final lower = e.mensaje.toLowerCase();
+      setState(() {
+        _enviandoCodigoCorreo = false;
+        if (lower.contains('correo') && lower.contains('existe')) {
+          _correoYaRegistrado = correo;
+        }
+        _error = e.mensaje;
+      });
+      _formKeyPaso1.currentState?.validate();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _enviandoCodigoCorreo = false;
+        _error = 'No se pudo enviar el código al correo. Intenta nuevamente.';
+      });
+    }
+  }
+
+  Future<void> _confirmarCodigoVerificacionCorreo() async {
+    final correo = _correo.text.trim();
+    final codigo = _codigoCorreo.text.trim();
+    if (codigo.length != 6) {
+      setState(() => _errorCodigoCorreo = 'Ingresa los 6 dígitos que llegaron a tu correo.');
+      return;
+    }
+
+    setState(() {
+      _verificandoCodigoCorreo = true;
+      _errorCodigoCorreo = null;
+      _error = null;
+    });
+
+    try {
+      final auth = context.read<AuthController>();
+      await auth.confirmarCodigoVerificacionCorreo(correo, codigo);
+      if (!mounted) return;
+      setState(() {
+        _verificandoCodigoCorreo = false;
+        _correoVerificado = true;
+        _correoVerificadoValor = correo;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('✓ ¡Correo electrónico verificado con éxito! Ya puedes continuar.'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _verificandoCodigoCorreo = false;
+        _errorCodigoCorreo = e.mensaje;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _verificandoCodigoCorreo = false;
+        _errorCodigoCorreo = 'No se pudo validar el código. Intenta nuevamente.';
+      });
     }
   }
 
@@ -1005,8 +1111,21 @@ class _RegistroPageState extends State<RegistroPage> {
             autovalidateMode: AutovalidateMode.onUserInteraction,
             keyboardType: TextInputType.emailAddress,
             onChanged: (val) {
-              if (_correoYaRegistrado != null && val.trim().toLowerCase() != _correoYaRegistrado!.toLowerCase()) {
-                setState(() => _correoYaRegistrado = null);
+              final limpio = val.trim().toLowerCase();
+              final cambioRegistrado = _correoYaRegistrado != null && limpio != _correoYaRegistrado!.toLowerCase();
+              final cambioVerificado = (_correoVerificado || _codigoEnviado) &&
+                  (_correoVerificadoValor == null || limpio != _correoVerificadoValor!.toLowerCase());
+              if (cambioRegistrado || cambioVerificado) {
+                setState(() {
+                  if (cambioRegistrado) _correoYaRegistrado = null;
+                  if (cambioVerificado) {
+                    _correoVerificado = false;
+                    _correoVerificadoValor = null;
+                    _codigoEnviado = false;
+                    _errorCodigoCorreo = null;
+                    _codigoCorreo.clear();
+                  }
+                });
               }
             },
             decoration: const InputDecoration(
@@ -1111,14 +1230,14 @@ class _RegistroPageState extends State<RegistroPage> {
           ),
           const SizedBox(height: 22),
 
-          // Tarjeta de vinculación con Google Authenticator
+          // Tarjeta de verificación real por correo electrónico
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: tema.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: _totpVerificado
+                color: _correoVerificado
                     ? Colors.green
                     : tema.colorScheme.primary.withValues(alpha: 0.3),
                 width: 1.2,
@@ -1130,22 +1249,22 @@ class _RegistroPageState extends State<RegistroPage> {
                 Row(
                   children: [
                     Icon(
-                      _totpVerificado ? Icons.verified_user_rounded : Icons.lock_clock_rounded,
-                      color: _totpVerificado ? Colors.green : tema.colorScheme.primary,
+                      _correoVerificado ? Icons.mark_email_read_rounded : Icons.mark_email_unread_rounded,
+                      color: _correoVerificado ? Colors.green : tema.colorScheme.primary,
                       size: 24,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Google Authenticator (2FA)',
+                        'Verificación de Correo Electrónico (2FA)',
                         style: tema.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    if (_totpVerificado)
+                    if (_correoVerificado)
                       const Chip(
-                        label: Text('✓ Vinculado', style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.bold)),
+                        label: Text('✓ Verificado', style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.bold)),
                         backgroundColor: Color(0x1B4CAF50),
                         padding: EdgeInsets.zero,
                       )
@@ -1166,108 +1285,86 @@ class _RegistroPageState extends State<RegistroPage> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Abre la app de Google Authenticator en tu celular, pulsa "+" > "Ingresar clave de configuración" e introduce esta clave:',
+                  _correoVerificado
+                      ? 'Tu correo electrónico (${_correo.text.trim()}) fue confirmado correctamente.'
+                      : 'Te enviaremos un código de 6 dígitos al correo que escribiste arriba para confirmar que existe y te pertenece.',
                   style: tema.textTheme.bodySmall?.copyWith(
                     color: tema.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: tema.colorScheme.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: tema.colorScheme.outline.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        _totpSecret,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 2,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Copiar clave para Google Authenticator',
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: _totpSecret));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('✓ Clave secreta copiada para Google Authenticator'),
-                              backgroundColor: Colors.green,
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _codigoTotp,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          LengthLimitingTextInputFormatter(6),
-                        ],
-                        decoration: InputDecoration(
-                          labelText: 'Código de 6 dígitos *',
-                          hintText: '123456',
-                          isDense: true,
-                          errorText: (_intentoPaso1 && !_totpVerificado)
-                              ? 'Ingresa los 6 dígitos y pulsa Verificar'
-                              : null,
-                        ),
-                      ),
+                if (!_correoVerificado) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _enviandoCodigoCorreo ? null : _enviarCodigoVerificacionCorreo,
+                    icon: _enviandoCodigoCorreo
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded, size: 18),
+                    label: Text(
+                      _enviandoCodigoCorreo
+                          ? 'Enviando código…'
+                          : (_codigoEnviado
+                              ? 'Reenviar código a mi correo'
+                              : 'Enviar código de verificación a mi correo'),
                     ),
-                    const SizedBox(width: 10),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _totpVerificado ? Colors.green : null,
-                      ),
-                      onPressed: () {
-                        if (_codigoTotp.text.trim().length == 6) {
-                          setState(() {
-                            _totpVerificado = true;
-                            _error = null;
-                          });
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('✓ ¡Google Authenticator validado con éxito! Ya puedes avanzar.'),
-                              backgroundColor: Colors.green,
+                  ),
+                  if (_codigoEnviado) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _codigoCorreo,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(6),
+                            ],
+                            onChanged: (_) {
+                              if (_errorCodigoCorreo != null) {
+                                setState(() => _errorCodigoCorreo = null);
+                              }
+                            },
+                            decoration: InputDecoration(
+                              labelText: 'Código de 6 dígitos *',
+                              hintText: '123456',
+                              isDense: true,
+                              errorText: _errorCodigoCorreo ??
+                                  ((_intentoPaso1 && !_correoVerificado)
+                                      ? 'Ingresa el código recibido y pulsa Verificar'
+                                      : null),
                             ),
-                          );
-                        } else {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Ingresa el código de 6 dígitos de tu app de Google Authenticator'),
-                              backgroundColor: Colors.orange,
-                            ),
-                          );
-                        }
-                      },
-                      child: Text(_totpVerificado ? 'Verificado ✓' : 'Verificar'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        FilledButton(
+                          onPressed: _verificandoCodigoCorreo ? null : _confirmarCodigoVerificacionCorreo,
+                          child: _verificandoCodigoCorreo
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Text('Verificar'),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-                if (!_totpVerificado && _intentoPaso1) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'No puedes avanzar al siguiente paso hasta ingresar el código de 6 dígitos y pulsar "Verificar".',
-                    style: TextStyle(
-                      color: tema.colorScheme.error,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                  if (!_correoVerificado && _intentoPaso1 && !_codigoEnviado) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Pulsa "Enviar código de verificación a mi correo" y confirma los 6 dígitos recibidos para avanzar.',
+                      style: TextStyle(
+                        color: tema.colorScheme.error,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ],
             ),

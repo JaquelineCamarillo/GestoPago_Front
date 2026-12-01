@@ -17,6 +17,30 @@ class GestoPagoApi {
     return Sesion.desdeJson(datos);
   }
 
+  Future<void> enviarCodigoVerificacionCorreo(String correo) =>
+      _cliente.post('/login/verificar-correo/enviar', {
+        'correoElectronico': correo.trim(),
+      });
+
+  Future<void> confirmarCodigoVerificacionCorreo(String correo, String codigo) =>
+      _cliente.post('/login/verificar-correo/confirmar', {
+        'correoElectronico': correo.trim(),
+        'codigo': codigo.trim(),
+      });
+
+  Future<void> enviarCodigoLogin2FA(String correo) =>
+      _cliente.post('/login/2fa/enviar', {
+        'correoElectronico': correo.trim(),
+      });
+
+  Future<Sesion> iniciarSesionConCodigo2FA(String correo, String codigo) async {
+    final datos = await _cliente.post('/login/2fa/verificar', {
+      'correoElectronico': correo.trim(),
+      'codigo': codigo.trim(),
+    });
+    return Sesion.desdeJson(datos);
+  }
+
   Future<void> cerrarSesion(int clienteId) =>
       _cliente.post('/login/cerrar-sesion', {'id': clienteId});
 

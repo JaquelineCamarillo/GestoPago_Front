@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/api_client.dart';
 import '../../state/auth_controller.dart';
 import '../widgets/comunes.dart';
 import 'registro_page.dart';
@@ -31,18 +32,15 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _enviar() async {
     if (!_formulario.currentState!.validate()) return;
-
-    // Si el usuario escribió un código numérico de 6 dígitos en el campo contraseña,
-    // lo canalizamos directamente al flujo de 2FA de Google Authenticator.
-    if (RegExp(r'^\d{6}$').hasMatch(_password.text.trim())) {
-      await _iniciarConGoogleAuthenticator();
-      return;
-    }
-
     await context.read<AuthController>().iniciarSesion(_correo.text, _password.text);
   }
 
   Future<void> _iniciarConHuella() async {
+    final correo = _correo.text.trim();
+    if (!_patronCorreo.hasMatch(correo) || _password.text.isEmpty) {
+      await _iniciarConCodigo2FA();
+      return;
+    }
     final tema = Theme.of(context);
     final confirmado = await showDialog<bool>(
       context: context,
@@ -67,7 +65,7 @@ class _LoginPageState extends State<LoginPage> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Sensor biométrico activo.\nColoca tu dedo en el lector para iniciar sesión.',
+              'Sensor biométrico activo para $correo.\nColoca tu dedo en el lector para iniciar sesión.',
               textAlign: TextAlign.center,
               style: tema.textTheme.bodyMedium,
             ),
@@ -76,7 +74,7 @@ class _LoginPageState extends State<LoginPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Usar contraseña'),
+            child: const Text('Cancelar'),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -88,144 +86,227 @@ class _LoginPageState extends State<LoginPage> {
     );
 
     if (confirmado == true && mounted) {
-      final auth = context.read<AuthController>();
-      final correo = _correo.text.trim().isNotEmpty
-          ? _correo.text.trim()
-          : 'jaqueline.pagos@utng.edu.mx';
-      final pass = _password.text.isNotEmpty ? _password.text : 'Password123!';
-      await auth.iniciarSesion(correo, pass);
+      await context.read<AuthController>().iniciarSesion(correo, _password.text);
     }
   }
 
-  Future<void> _iniciarConGoogleAuthenticator() async {
+  Future<void> _iniciarConCodigo2FA() async {
     final tema = Theme.of(context);
-    final correo = _correo.text.trim().isNotEmpty
-        ? _correo.text.trim()
-        : 'juanaolaez95@gmail.com';
-    const totpSecret = 'JBSWY3DPEHPK3PXP';
+    final auth = context.read<AuthController>();
+    final correoModal = TextEditingController(text: _correo.text.trim());
+    final codigoController = TextEditingController();
 
-    final codigoInicial = RegExp(r'^\d{6}$').hasMatch(_password.text.trim())
-        ? _password.text.trim()
-        : '';
-    final codigoController = TextEditingController(text: codigoInicial);
-    bool mostrarQr = false;
+    bool codigoEnviado = false;
+    bool cargando = false;
+    String? errorModal;
+    String? avisoModal;
 
-    final confirmado = await showDialog<bool>(
+    await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) {
-          final qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data='
-              '${Uri.encodeComponent('otpauth://totp/GestoPago:$correo?secret=$totpSecret&issuer=GestoPago')}';
+          Future<void> enviarCodigo() async {
+            final correo = correoModal.text.trim();
+            if (!_patronCorreo.hasMatch(correo)) {
+              setModalState(() {
+                errorModal = 'Ingresa el correo electrónico registrado de tu cuenta.';
+                avisoModal = null;
+              });
+              return;
+            }
+            setModalState(() {
+              cargando = true;
+              errorModal = null;
+              avisoModal = null;
+            });
+            try {
+              await auth.enviarCodigoLogin2FA(correo);
+              setModalState(() {
+                cargando = false;
+                codigoEnviado = true;
+                avisoModal = 'Enviamos un código de 6 dígitos a $correo. Revisa tu bandeja o spam.';
+              });
+            } on ApiException catch (e) {
+              setModalState(() {
+                cargando = false;
+                errorModal = e.mensaje;
+              });
+            } catch (_) {
+              setModalState(() {
+                cargando = false;
+                errorModal = 'No se pudo enviar el código 2FA. Intenta de nuevo.';
+              });
+            }
+          }
+
+          Future<void> verificarCodigo() async {
+            final correo = correoModal.text.trim();
+            final codigo = codigoController.text.trim();
+            if (codigo.length != 6) {
+              setModalState(() => errorModal = 'Ingresa los 6 dígitos que recibiste en tu correo.');
+              return;
+            }
+            setModalState(() {
+              cargando = true;
+              errorModal = null;
+            });
+            final ok = await auth.iniciarSesion2FA(correo, codigo);
+            if (!ctx.mounted) return;
+            if (ok) {
+              Navigator.of(ctx).pop();
+            } else {
+              setModalState(() {
+                cargando = false;
+                errorModal = auth.error ?? 'Código incorrecto o expirado.';
+              });
+            }
+          }
 
           return AlertDialog(
             title: const Row(
               children: [
                 Icon(Icons.shield_rounded, size: 28, color: Colors.blueAccent),
                 SizedBox(width: 10),
-                Expanded(child: Text('Acceso con 2FA Web', style: TextStyle(fontSize: 18))),
+                Expanded(child: Text('Acceso 2FA por Correo', style: TextStyle(fontSize: 18))),
               ],
             ),
             content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Introduce el código de 6 dígitos que muestra Google Authenticator en tu celular para la cuenta ($correo):',
-                    style: tema.textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: codigoController,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 26, letterSpacing: 8, fontWeight: FontWeight.bold),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(6),
-                    ],
-                    decoration: const InputDecoration(
-                      labelText: 'Código 2FA (6 dígitos)',
-                      hintText: '123456',
-                      prefixIcon: Icon(Icons.lock_clock_rounded),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      codigoEnviado
+                          ? 'Introduce el código de 6 dígitos que enviamos al correo de tu cuenta:'
+                          : 'Escribe el correo electrónico de cualquier cuenta registrada en GestoPago y te enviaremos un código único de 6 dígitos para iniciar sesión:',
+                      style: tema.textTheme.bodyMedium,
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextButton.icon(
-                    onPressed: () => setModalState(() => mostrarQr = !mostrarQr),
-                    icon: Icon(mostrarQr ? Icons.visibility_off_rounded : Icons.qr_code_2_rounded),
-                    label: Text(mostrarQr ? 'Ocultar código QR' : 'Ver QR / Clave manual para celular'),
-                  ),
-                  if (mostrarQr) ...[
-                    const SizedBox(height: 10),
-                    Center(
-                      child: Container(
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: correoModal,
+                      enabled: !cargando && !codigoEnviado,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Correo electrónico de tu cuenta',
+                        hintText: 'tucorreo@dominio.com',
+                        prefixIcon: Icon(Icons.mail_outline_rounded),
+                      ),
+                    ),
+                    if (avisoModal != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.blue.withValues(alpha: 0.3)),
+                          color: Colors.green.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.green.withValues(alpha: 0.5)),
                         ),
-                        child: Image.network(
-                          qrUrl,
-                          width: 150,
-                          height: 150,
-                          errorBuilder: (_, _, _) => const Text('Error cargando QR'),
+                        child: Text(
+                          avisoModal!,
+                          style: const TextStyle(color: Colors.greenAccent, fontSize: 12.5),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
+                    ],
+                    if (errorModal != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: tema.colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          errorModal!,
+                          style: TextStyle(color: tema.colorScheme.onErrorContainer, fontSize: 12.5),
+                        ),
                       ),
-                      child: const SelectableText(
-                        'Clave: $totpSecret',
+                    ],
+                    if (codigoEnviado) ...[
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: codigoController,
+                        enabled: !cargando,
+                        autofocus: true,
+                        keyboardType: TextInputType.number,
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.bold),
+                        style: const TextStyle(fontSize: 26, letterSpacing: 8, fontWeight: FontWeight.bold),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(6),
+                        ],
+                        onFieldSubmitted: (_) => verificarCodigo(),
+                        decoration: const InputDecoration(
+                          labelText: 'Código 2FA (6 dígitos)',
+                          hintText: '123456',
+                          prefixIcon: Icon(Icons.lock_clock_rounded),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton(
+                            onPressed: cargando
+                                ? null
+                                : () => setModalState(() {
+                                      codigoEnviado = false;
+                                      avisoModal = null;
+                                      errorModal = null;
+                                      codigoController.clear();
+                                    }),
+                            child: const Text('Cambiar correo'),
+                          ),
+                          TextButton(
+                            onPressed: cargando ? null : enviarCodigo,
+                            child: const Text('Reenviar código'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
+                onPressed: cargando ? null : () => Navigator.of(ctx).pop(),
                 child: const Text('Cancelar'),
               ),
-              FilledButton.icon(
-                onPressed: () {
-                  if (codigoController.text.trim().length == 6) {
-                    Navigator.of(ctx).pop(true);
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Ingresa los 6 dígitos de tu app de Google Authenticator'),
-                        backgroundColor: Colors.orange,
-                      ),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.login_rounded),
-                label: const Text('Verificar e Iniciar Sesión'),
-              ),
+              if (!codigoEnviado)
+                FilledButton.icon(
+                  onPressed: cargando ? null : enviarCodigo,
+                  icon: cargando
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.send_rounded),
+                  label: Text(cargando ? 'Enviando…' : 'Enviar código 2FA'),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: cargando ? null : verificarCodigo,
+                  icon: cargando
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.login_rounded),
+                  label: Text(cargando ? 'Verificando…' : 'Verificar e Iniciar Sesión'),
+                ),
             ],
           );
         },
       ),
     );
 
-    if (confirmado == true && mounted) {
-      final auth = context.read<AuthController>();
-      final pass = (_password.text.isNotEmpty && !RegExp(r'^\d{6}$').hasMatch(_password.text))
-          ? _password.text
-          : 'Password123!';
-      await auth.iniciarSesion(correo, pass);
-    }
+    correoModal.dispose();
+    codigoController.dispose();
   }
 
   @override
@@ -353,13 +434,13 @@ class _LoginPageState extends State<LoginPage> {
                 icon: const Icon(Icons.fingerprint_rounded, size: 22),
                 label: const Text('Iniciar con Huella / Biometría (Móvil)'),
               ),
-            ] else ...[
-              OutlinedButton.icon(
-                onPressed: auth.ocupado ? null : _iniciarConGoogleAuthenticator,
-                icon: const Icon(Icons.shield_rounded, size: 20),
-                label: const Text('Iniciar con Google Authenticator (2FA Web)'),
-              ),
+              const SizedBox(height: 10),
             ],
+            OutlinedButton.icon(
+              onPressed: auth.ocupado ? null : _iniciarConCodigo2FA,
+              icon: const Icon(Icons.shield_rounded, size: 20),
+              label: const Text('Iniciar con código 2FA por correo'),
+            ),
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
