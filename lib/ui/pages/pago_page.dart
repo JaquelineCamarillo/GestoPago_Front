@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/biometria_service.dart';
 import '../../core/formato.dart';
 import '../../core/tema.dart';
 import '../../data/gestopago_api.dart';
@@ -529,57 +530,27 @@ class _PasoCodigoState extends State<_PasoCodigo> {
   }
 
   Future<void> _autorizarBiometrico(BuildContext context, PagoController c) async {
-    final tema = Theme.of(context);
     final montoStr = c.monto != null ? formatearMonto(c.monto!) : '';
 
-    final aprobado = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.fingerprint_rounded, size: 28, color: Colors.blueAccent),
-            SizedBox(width: 8),
-            Text('Huella Digital / Face ID'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.blue.withValues(alpha: 0.15),
-              ),
-              child: const Icon(Icons.fingerprint_rounded, size: 64, color: Colors.blueAccent),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Sensor biométrico activo.\nColoca tu dedo en el lector o enfoca tu rostro en Face ID para autorizar el pago de $montoStr.',
-              textAlign: TextAlign.center,
-              style: tema.textTheme.bodyMedium,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.check_circle_rounded),
-            label: const Text('Autorizar con Biometría'),
-          ),
-        ],
-      ),
+    // Invoca el sensor biométrico REAL del teléfono (Huella digital / Face ID).
+    final resultado = await BiometriaService.autenticar(
+      motivo: 'Coloca tu huella en el sensor para autorizar el pago de $montoStr',
     );
 
-    if (aprobado == true && mounted) {
-      final codigoAUsar = c.pago?.codigoDemo ?? (_codigo.text.isNotEmpty ? _codigo.text : '123456');
-      setState(() => _codigo.text = codigoAUsar);
-      c.confirmar(codigoAUsar);
+    if (!mounted) return;
+
+    if (!resultado.exito) {
+      ScaffoldMessenger.of(this.context).showSnackBar(
+        SnackBar(
+          content: Text(resultado.mensajeError ?? 'Autenticación biométrica cancelada.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
     }
+
+    final codigoEnvio = _codigo.text.trim().length == 6 ? _codigo.text.trim() : '000000';
+    await c.confirmar(codigoEnvio, autorizadoConBiometria: true);
   }
 
   @override
@@ -622,7 +593,7 @@ class _PasoCodigoState extends State<_PasoCodigo> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Hemos enviado tu código de seguridad de 6 dígitos a tu correo electrónico registrado. También puedes ingresar tu token de Google Authenticator (TOTP).',
+                  'Hemos enviado tu código de seguridad de 6 dígitos a tu correo electrónico registrado.',
                   style: tema.textTheme.bodySmall?.copyWith(
                     color: tema.colorScheme.onSurface,
                     fontWeight: FontWeight.w500,

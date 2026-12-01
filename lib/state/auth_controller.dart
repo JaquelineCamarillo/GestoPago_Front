@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/api_client.dart';
 import '../core/app_config.dart';
+import '../core/biometria_service.dart';
 import '../data/gestopago_api.dart';
 import '../data/modelos.dart';
 
@@ -46,6 +47,7 @@ class AuthController extends ChangeNotifier {
       _sesion = sesion;
       _ultimaInteraccion = DateTime.now();
       _arrancarVigilante();
+      unawaited(BiometriaService.guardarCredenciales(correo, password));
       return true;
     } on ApiException catch (e) {
       _error = e.mensaje;

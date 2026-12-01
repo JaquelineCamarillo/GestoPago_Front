@@ -127,8 +127,8 @@ class PagoController extends ChangeNotifier {
     });
   }
 
-  /// Confirma con el código. El resultado se toma SIEMPRE de la respuesta del servicio.
-  Future<void> confirmar(String codigo) async {
+  /// Confirma con el código de 6 dígitos o mediante verificación biométrica hardware.
+  Future<void> confirmar(String codigo, {bool autorizadoConBiometria = false}) async {
     final sesion = _auth.sesion;
     final actual = _pago;
     if (sesion == null || actual == null) return;
@@ -136,7 +136,12 @@ class PagoController extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      _pago = await _api.confirmarPago(sesion, actual.pagoId, codigo);
+      _pago = await _api.confirmarPago(
+        sesion,
+        actual.pagoId,
+        codigo,
+        autorizadoConBiometria: autorizadoConBiometria,
+      );
       _paso = PasoPago.resultado;
       await _auth.refrescarPerfil();
     } on ApiException catch (e) {

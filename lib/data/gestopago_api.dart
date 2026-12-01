@@ -115,10 +115,20 @@ class GestoPagoApi {
       Pago.desdeJson(
           await _cliente.post('/pagos/iniciar', solicitud.aJson(sesion)));
 
-  Future<Pago> confirmarPago(Sesion sesion, int pagoId, String codigo) async =>
+  Future<Pago> confirmarPago(
+    Sesion sesion,
+    int pagoId,
+    String codigo, {
+    bool autorizadoConBiometria = false,
+  }) async =>
       Pago.desdeJson(await _cliente.post(
         '/pagos/confirmar',
-        {'pagoId': pagoId, 'tokenSesion': sesion.token, 'codigo': codigo},
+        {
+          'pagoId': pagoId,
+          'tokenSesion': sesion.token,
+          'codigo': codigo,
+          if (autorizadoConBiometria) 'autorizadoConBiometria': true,
+        },
         timeout: AppConfig.timeoutPago,
       ));
 

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
+import '../../core/biometria_service.dart';
 import '../../state/auth_controller.dart';
 import '../widgets/comunes.dart';
 import 'registro_page.dart';
@@ -36,58 +37,56 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _iniciarConHuella() async {
-    final correo = _correo.text.trim();
-    if (!_patronCorreo.hasMatch(correo) || _password.text.isEmpty) {
-      await _iniciarConCodigo2FA();
+    final correoEscrito = _correo.text.trim();
+    final passEscrita = _password.text;
+
+    String? correoObjetivo;
+    String? passObjetivo;
+
+    if (_patronCorreo.hasMatch(correoEscrito) && passEscrita.isNotEmpty) {
+      correoObjetivo = correoEscrito;
+      passObjetivo = passEscrita;
+    } else {
+      final guardadas = await BiometriaService.obtenerCredenciales();
+      if (guardadas != null) {
+        correoObjetivo = guardadas.correo;
+        passObjetivo = guardadas.password;
+      }
+    }
+
+    if (!mounted) return;
+
+    if (correoObjetivo == null || passObjetivo == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Primero inicia sesión una vez con tu correo y contraseña (o escríbelos arriba) para vincular tu huella digital en este celular.',
+          ),
+          backgroundColor: Colors.orange,
+          duration: Duration(seconds: 4),
+        ),
+      );
       return;
     }
-    final tema = Theme.of(context);
-    final confirmado = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.fingerprint_rounded, size: 30, color: Colors.blue),
-            SizedBox(width: 12),
-            Text('Acceso Biométrico'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.blue.withValues(alpha: 0.15),
-              ),
-              child: const Icon(Icons.fingerprint_rounded, size: 68, color: Colors.blueAccent),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Sensor biométrico activo para $correo.\nColoca tu dedo en el lector para iniciar sesión.',
-              textAlign: TextAlign.center,
-              style: tema.textTheme.bodyMedium,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.check_circle_rounded),
-            label: const Text('Escanear Huella'),
-          ),
-        ],
-      ),
+
+    // Invoca el sensor biométrico REAL del dispositivo (Android BiometricPrompt / Face ID).
+    final resultado = await BiometriaService.autenticar(
+      motivo: 'Coloca tu huella digital en el sensor para iniciar sesión ($correoObjetivo)',
     );
 
-    if (confirmado == true && mounted) {
-      await context.read<AuthController>().iniciarSesion(correo, _password.text);
+    if (!mounted) return;
+
+    if (!resultado.exito) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(resultado.mensajeError ?? 'Autenticación biométrica cancelada.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
     }
+
+    await context.read<AuthController>().iniciarSesion(correoObjetivo, passObjetivo);
   }
 
   Future<void> _iniciarConCodigo2FA() async {
