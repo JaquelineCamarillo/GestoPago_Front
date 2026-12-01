@@ -91,6 +91,7 @@ class _RegistroPageState extends State<RegistroPage> {
   final _numInt = TextEditingController();
 
   bool _buscandoCp = false;
+  String? _mensajeCp;
   List<String> _coloniasDisponibles = [];
   String? _coloniaSeleccionada;
   bool _coloniaManual = false;
@@ -198,80 +199,100 @@ class _RegistroPageState extends State<RegistroPage> {
     super.dispose();
   }
 
-  // Consulta API oficial de Correos de México (SEPOMEX)
+  // Consulta API oficial de Correos de México (SEPOMEX) con contingencia independiente
   Future<void> _consultarCodigoPostal(String cp) async {
     final limpio = cp.trim();
     if (limpio.length != 5) return;
 
     setState(() {
       _buscandoCp = true;
+      _mensajeCp = 'Consultando catálogo SEPOMEX…';
       _error = null;
     });
 
     try {
-      final url = Uri.parse('https://sepomex.kurenn.dev/api/v1/zip_codes?zip_code=$limpio');
-      final resp = await http.get(url).timeout(const Duration(seconds: 5));
+      // 1. Fuente principal: API SEPOMEX (con per_page=100 y 12s de espera por arranque en frío)
+      try {
+        final url = Uri.parse('https://sepomex.kurenn.dev/api/v1/zip_codes?zip_code=$limpio&per_page=100');
+        final resp = await http.get(url).timeout(const Duration(seconds: 12));
 
-      if (resp.statusCode == 200) {
-        final decoded = jsonDecode(resp.body);
-        if (decoded is Map && decoded['zip_codes'] is List && (decoded['zip_codes'] as List).isNotEmpty) {
-          final lista = decoded['zip_codes'] as List;
-          final primerItem = lista.first as Map;
-          final estado = (primerItem['d_estado'] as String?)?.trim() ?? '';
-          final municipio = (primerItem['d_mnpio'] as String?)?.trim() ?? '';
+        if (resp.statusCode == 200) {
+          final decoded = jsonDecode(resp.body);
+          if (decoded is Map && decoded['zip_codes'] is List && (decoded['zip_codes'] as List).isNotEmpty) {
+            final lista = decoded['zip_codes'] as List;
+            final primerItem = lista.first as Map;
+            final estado = (primerItem['d_estado'] as String?)?.trim() ?? '';
+            final municipio = (primerItem['d_mnpio'] as String?)?.trim() ?? '';
 
-          final colonias = lista
-              .map((x) => (x['d_asenta'] as String?)?.trim() ?? '')
-              .where((s) => s.isNotEmpty)
-              .toSet()
-              .toList()..sort();
+            final colonias = lista
+                .map((x) => (x['d_asenta'] as String?)?.trim() ?? '')
+                .where((s) => s.isNotEmpty)
+                .toSet()
+                .toList()
+              ..sort();
 
-          if (mounted) {
-            setState(() {
-              if (estado.isNotEmpty) _estado.text = estado;
-              if (municipio.isNotEmpty) _municipio.text = municipio;
-              _coloniasDisponibles = colonias;
-              if (colonias.isNotEmpty) {
-                _coloniaSeleccionada = colonias.first;
-                _colonia.text = colonias.first;
-                _coloniaManual = false;
-              }
-            });
-            return;
+            if (mounted) {
+              setState(() {
+                if (estado.isNotEmpty) _estado.text = estado;
+                if (municipio.isNotEmpty) _municipio.text = municipio;
+                _coloniasDisponibles = colonias;
+                if (colonias.isNotEmpty) {
+                  _coloniaSeleccionada = colonias.first;
+                  _colonia.text = colonias.first;
+                  _coloniaManual = false;
+                }
+                _mensajeCp = '✓ Catálogo SEPOMEX cargado (${colonias.length} colonia${colonias.length == 1 ? '' : 's'})';
+              });
+              return;
+            }
           }
         }
+      } catch (_) {
+        // Continúa automáticamente al respaldo de Zippopotam
       }
 
-      // Fallback de contingencia (Zippopotam México)
-      final urlZip = Uri.parse('https://api.zippopotam.us/mx/$limpio');
-      final respZip = await http.get(urlZip).timeout(const Duration(seconds: 4));
-      if (respZip.statusCode == 200) {
-        final decoded = jsonDecode(respZip.body);
-        if (decoded is Map && decoded['places'] is List && (decoded['places'] as List).isNotEmpty) {
-          final places = decoded['places'] as List;
-          final estado = (places.first['state'] as String?)?.trim() ?? '';
-          final colonias = places
-              .map((x) => (x['place name'] as String?)?.trim() ?? '')
-              .where((s) => s.isNotEmpty)
-              .toSet()
-              .toList()..sort();
+      // 2. Respaldo independiente: Zippopotam México
+      try {
+        final urlZip = Uri.parse('https://api.zippopotam.us/mx/$limpio');
+        final respZip = await http.get(urlZip).timeout(const Duration(seconds: 6));
+        if (respZip.statusCode == 200) {
+          final decoded = jsonDecode(respZip.body);
+          if (decoded is Map && decoded['places'] is List && (decoded['places'] as List).isNotEmpty) {
+            final places = decoded['places'] as List;
+            final estado = (places.first['state'] as String?)?.trim() ?? '';
+            final colonias = places
+                .map((x) => (x['place name'] as String?)?.trim() ?? '')
+                .where((s) => s.isNotEmpty)
+                .toSet()
+                .toList()
+              ..sort();
 
-          if (mounted) {
-            setState(() {
-              if (estado.isNotEmpty) _estado.text = estado;
-              _coloniasDisponibles = colonias;
-              if (colonias.isNotEmpty) {
-                _coloniaSeleccionada = colonias.first;
-                _colonia.text = colonias.first;
-                _coloniaManual = false;
-              }
-            });
-            return;
+            if (mounted) {
+              setState(() {
+                if (estado.isNotEmpty) _estado.text = estado;
+                _coloniasDisponibles = colonias;
+                if (colonias.isNotEmpty) {
+                  _coloniaSeleccionada = colonias.first;
+                  _colonia.text = colonias.first;
+                  _coloniaManual = false;
+                }
+                _mensajeCp = '✓ Código postal encontrado (${colonias.length} colonia${colonias.length == 1 ? '' : 's'}). Verifica el municipio.';
+              });
+              return;
+            }
           }
         }
+      } catch (_) {
+        // Permite captura manual si ambos servicios fallan
       }
-    } catch (_) {
-      // Si no hay conexión a internet, se permite captura manual de colonia y municipio
+
+      if (mounted) {
+        setState(() {
+          _coloniasDisponibles = [];
+          _coloniaSeleccionada = null;
+          _mensajeCp = 'No se encontraron datos para el CP $limpio. Puedes reintentar con la lupa o escribirlos manualmente.';
+        });
+      }
     } finally {
       if (mounted) setState(() => _buscandoCp = false);
     }
@@ -1494,7 +1515,8 @@ class _RegistroPageState extends State<RegistroPage> {
                       icon: const Icon(Icons.search_rounded),
                       onPressed: () => _consultarCodigoPostal(_cp.text),
                     ),
-              helperText: 'Autocompleta estado, municipio y lista de colonias',
+              helperText: _mensajeCp ?? 'Autocompleta estado, municipio y lista de colonias',
+              helperMaxLines: 2,
             ),
             onChanged: (val) {
               if (val.trim().length == 5) {
