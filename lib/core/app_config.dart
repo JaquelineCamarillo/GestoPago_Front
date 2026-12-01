@@ -9,7 +9,7 @@ class AppConfig {
 
   static const String _apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:8081',
+    defaultValue: 'https://gestopago-t4x1.onrender.com',
   );
 
   /// Muestra el botón para abonar saldo de prueba (solo ambientes autorizados de pruebas).
