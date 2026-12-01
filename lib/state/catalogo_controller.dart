@@ -209,6 +209,21 @@ class CatalogoController extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? leyendaDeProducto(int idServicio, int idProducto) {
+    for (final prov in _todos) {
+      if (prov.idServicio != idServicio) continue;
+      for (final prod in prov.productos) {
+        if (prod.idProducto == idProducto && (prod.leyenda ?? '').trim().isNotEmpty) {
+          return prod.leyenda!.trim();
+        }
+      }
+      if (prov.productos.isNotEmpty && (prov.productos.first.leyenda ?? '').trim().isNotEmpty) {
+        return prov.productos.first.leyenda!.trim();
+      }
+    }
+    return null;
+  }
+
   void filtrarCategoria(CategoriaFiltro cat) {
     _categoria = cat;
     if (cat == CategoriaFiltro.todos) {

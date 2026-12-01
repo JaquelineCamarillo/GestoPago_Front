@@ -16,9 +16,11 @@ class TicketPdfService {
     Pago pago, {
     String? leyendaAlternativa,
   }) {
-    final leyenda = (pago.leyendaProveedor != null && pago.leyendaProveedor!.isNotEmpty)
-        ? pago.leyendaProveedor!
-        : (leyendaAlternativa ?? 'Conserva tu comprobante para cualquier duda o aclaración.');
+    final leyenda = (pago.leyendaProveedor != null && pago.leyendaProveedor!.trim().isNotEmpty)
+        ? pago.leyendaProveedor!.trim()
+        : ((leyendaAlternativa != null && leyendaAlternativa.trim().isNotEmpty)
+            ? leyendaAlternativa.trim()
+            : 'Conserva tu comprobante para cualquier duda o aclaración.');
 
     final numAut = (pago.numAutorizacion != null && pago.numAutorizacion!.isNotEmpty)
         ? pago.numAutorizacion!
@@ -376,9 +378,11 @@ class TicketPdfService {
         ? pago.trace!
         : 'GP${pago.pagoId}';
 
-    final leyenda = (pago.leyendaProveedor != null && pago.leyendaProveedor!.isNotEmpty)
-        ? pago.leyendaProveedor!
-        : (leyendaAlternativa ?? 'Conserva este comprobante para cualquier duda o aclaración.');
+    final leyenda = (pago.leyendaProveedor != null && pago.leyendaProveedor!.trim().isNotEmpty)
+        ? pago.leyendaProveedor!.trim()
+        : ((leyendaAlternativa != null && leyendaAlternativa.trim().isNotEmpty)
+            ? leyendaAlternativa.trim()
+            : 'Conserva este comprobante para cualquier duda o aclaración.');
 
     final destino = pago.telefono ?? pago.referencia ?? 'N/A';
     final fechaStr = formatearFecha(pago.fechaConfirmacion ?? pago.fechaCreacion);

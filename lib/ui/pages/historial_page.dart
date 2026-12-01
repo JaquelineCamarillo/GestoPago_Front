@@ -5,7 +5,7 @@ import '../../core/api_client.dart';
 import '../../core/formato.dart';
 import '../../core/tema.dart';
 import '../../data/modelos.dart';
-import '../../state/catalogo_controller.dart' show EstadoCarga;
+import '../../state/catalogo_controller.dart' show CatalogoController, EstadoCarga;
 import '../../state/historial_controller.dart';
 import '../services/ticket_pdf_service.dart';
 import '../widgets/comunes.dart';
@@ -332,7 +332,16 @@ class _DetallePagoState extends State<_DetallePago> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => TicketPdfService.mostrarDialogoTicket(context, pago),
+                  onPressed: () {
+                    final leyendaCat = context
+                        .read<CatalogoController>()
+                        .leyendaDeProducto(pago.idServicio, pago.idProd);
+                    TicketPdfService.mostrarDialogoTicket(
+                      context,
+                      pago,
+                      leyendaAlternativa: leyendaCat,
+                    );
+                  },
                   icon: const Icon(Icons.receipt_long_rounded),
                   label: const Text('Ver Ticket'),
                 ),
@@ -340,7 +349,16 @@ class _DetallePagoState extends State<_DetallePago> {
               const SizedBox(width: 12),
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: () => TicketPdfService.imprimirComprobante(context, pago),
+                  onPressed: () {
+                    final leyendaCat = context
+                        .read<CatalogoController>()
+                        .leyendaDeProducto(pago.idServicio, pago.idProd);
+                    TicketPdfService.imprimirComprobante(
+                      context,
+                      pago,
+                      leyendaAlternativa: leyendaCat,
+                    );
+                  },
                   icon: const Icon(Icons.picture_as_pdf_rounded),
                   label: const Text('Descargar PDF'),
                 ),
